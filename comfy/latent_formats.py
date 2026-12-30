@@ -1,4 +1,5 @@
 import torch
+import comfy.nested_tensor
 
 class LatentFormat:
     scale_factor = 1.0
@@ -8,6 +9,7 @@ class LatentFormat:
     latent_rgb_factors_bias = None
     latent_rgb_factors_reshape = None
     taesd_decoder_name = None
+    compile_preview = False
     spacial_downscale_ratio = 8
     temporal_downscale_ratio = 1
 
@@ -16,6 +18,9 @@ class LatentFormat:
 
     def process_out(self, latent):
         return latent / self.scale_factor
+
+    def fix_empty_latent(self, latent):
+        return latent
 
 class SD15(LatentFormat):
     def __init__(self, scale_factor=0.18215):
@@ -239,6 +244,50 @@ class Flux2(LatentFormat):
     def process_out(self, latent):
         return latent
 
+class Ideogram46(Flux2):
+    # Ideogram 4.6 was trained on latents normalized with its own statistics instead of the Flux.2 VAE batch norm ones:
+    # per channel, ideogram = flux2 * scale + shift
+    def __init__(self):
+        super().__init__()
+        self.scale = torch.tensor([1.0997508, 1.0879266, 1.0847897, 1.0787898, 1.0409388, 1.0377033, 1.0472225, 1.0432754,
+                                   0.99835718, 1.0045767, 0.99656679, 1.0007486, 0.98026808, 0.96844267, 0.96630165, 0.95786013,
+                                   1.0550235, 1.0492188, 1.0486571, 1.0472407, 1.0270466, 1.009937, 1.0367877, 1.019348,
+                                   1.1056394, 1.1004371, 1.1049393, 1.0999753, 1.081318, 1.081477, 1.0825678, 1.0799729,
+                                   0.97559607, 0.97834218, 0.98870259, 0.9904078, 1.1537695, 1.1352384, 1.1456165, 1.1485253,
+                                   1.122196, 1.1210519, 1.1239154, 1.1280181, 1.1047489, 1.0984595, 1.1084591, 1.104556,
+                                   1.0763669, 1.0714101, 1.0719786, 1.0670734, 1.1507925, 1.1533179, 1.1513295, 1.1529035,
+                                   1.0252348, 1.021846, 1.0239482, 1.0230915, 0.97807492, 0.98259656, 0.97734866, 0.9770959,
+                                   1.0835666, 1.0822635, 1.0819719, 1.0816311, 1.0888263, 1.0826917, 1.0861879, 1.0855199,
+                                   1.0928028, 1.0865344, 1.0921121, 1.0917141, 1.0035196, 0.99953866, 1.0064265, 1.0049836,
+                                   1.0825116, 1.0762028, 1.0824502, 1.0755976, 1.0889732, 1.0940681, 1.0951063, 1.0896253,
+                                   1.0891044, 1.0902681, 1.0881051, 1.089138, 1.1103998, 1.1063806, 1.1098268, 1.1069829,
+                                   1.0523278, 1.0400512, 1.0566604, 1.0425203, 1.1457594, 1.1407889, 1.1401787, 1.1402621,
+                                   1.0420462, 1.0378742, 1.0586632, 1.0498628, 1.0459853, 1.0473909, 1.0437312, 1.0449666,
+                                   0.97833349, 0.98377942, 0.97795346, 0.97828927, 1.0354514, 1.0283534, 1.0330073, 1.0278732,
+                                   1.0664949, 1.0651445, 1.0693036, 1.0663133, 1.0517942, 1.0504279, 1.0431164, 1.0401514]).view(1, self.latent_channels, 1, 1)
+        self.shift = torch.tensor([-0.053351695, -0.059552484, -0.057423481, -0.060648232, -0.046543153, -0.049497806, -0.037066585, -0.036752428,
+                                   -0.17101665, -0.16785292, -0.17228185, -0.16708816, -0.15741125, -0.1555729, -0.15066089, -0.14913243,
+                                   0.082497359, 0.089308536, 0.077610366, 0.080634617, 0.10447923, 0.11294711, 0.080680553, 0.091880745,
+                                   -0.026689291, -0.026830258, -0.030837626, -0.028528073, 0.065895903, 0.066805032, 0.059788671, 0.060079861,
+                                   0.075806277, 0.075101855, 0.081409349, 0.083540813, 0.10769732, 0.101431, 0.11835852, 0.11781283,
+                                   -0.010074688, -0.01605848, -0.0045449824, -0.0073686456, -0.017110593, -0.013883664, -0.01333995, -0.012520937,
+                                   -0.06087967, -0.062934176, -0.058534095, -0.061045847, 0.051044211, 0.049115312, 0.046481986, 0.049958938,
+                                   -0.17744182, -0.18066527, -0.17395891, -0.1791737, 0.10463463, 0.1099917, 0.09726692, 0.096549375,
+                                   -0.24653694, -0.24722817, -0.23661023, -0.24279735, -0.0034748322, -0.00060156072, -0.0017669601, 0.0057117311,
+                                   0.048732481, 0.046371067, 0.055231514, 0.049718989, 0.038282741, 0.038031581, 0.033510955, 0.037498385,
+                                   0.085083714, 0.0814165, 0.084093512, 0.082934199, -0.015988886, -0.017991053, -0.011538958, -0.013104155,
+                                   0.14944306, 0.14553683, 0.15419636, 0.15207424, -0.13986795, -0.13735646, -0.15575202, -0.15023613,
+                                   0.059424614, 0.070419997, 0.055270466, 0.066260378, -0.082859313, -0.08483998, -0.090503809, -0.092090036,
+                                   -0.0048727634, 0.0028873363, -0.027038762, -0.015874432, -0.15406139, -0.15027591, -0.15512416, -0.14999216,
+                                   0.067705546, 0.063620461, 0.073422595, 0.071244098, 0.098291568, 0.097612492, 0.10337166, 0.10057332,
+                                   0.17491868, 0.17682759, 0.17716946, 0.17831903, 0.028496772, 0.027506596, 0.017347699, 0.01660836]).view(1, self.latent_channels, 1, 1)
+
+    def process_in(self, latent):
+        return torch.addcmul(self.shift.to(latent.device, latent.dtype), latent, self.scale.to(latent.device, latent.dtype))
+
+    def process_out(self, latent):
+        return (latent - self.shift.to(latent.device, latent.dtype)) / self.scale.to(latent.device, latent.dtype)
+
 class TripoSplat(LatentFormat):
     # Sequence latent (B, 8192, 16) the camera token rides alongside as a second nested latent
     latent_channels = 16
@@ -248,6 +297,63 @@ class TripoSplat(LatentFormat):
 
     def process_out(self, latent):
         return latent
+
+class Direct3DV3(LatentFormat):
+    # Sparse SDF (B, 512, tokens, 1): the 8^3 voxel values of each patch token, no latent space
+    latent_channels = 512
+
+    def process_in(self, latent):
+        return latent
+
+    def process_out(self, latent):
+        return latent
+
+class Trellis2(LatentFormat):
+    latent_channels = 32
+
+class Trellis2SLAT(Trellis2):
+    # Sparse structured latent: per-token feats [N, 32]. process_out denormalizes
+    # the decoded feats (latent * std + mean); subclasses carry each space's stats.
+    latents_mean = None
+    latents_std = None
+
+    def process_in(self, latent):
+        mean = self.latents_mean.to(latent.device, latent.dtype)
+        std = self.latents_std.to(latent.device, latent.dtype)
+        return (latent - mean) / std
+
+    def process_out(self, latent):
+        mean = self.latents_mean.to(latent.device, latent.dtype)
+        std = self.latents_std.to(latent.device, latent.dtype)
+        return latent * std + mean
+
+class Trellis2ShapeSLAT(Trellis2SLAT):
+    latents_mean = torch.tensor([
+        0.781296, 0.018091, -0.495192, -0.558457, 1.060530, 0.093252, 1.518149, -0.933218,
+        -0.732996, 2.604095, -0.118341, -2.143904, 0.495076, -2.179512, -2.130751, -0.996944,
+        0.261421, -2.217463, 1.260067, -0.150213, 3.790713, 1.481266, -1.046058, -1.523667,
+        -0.059621, 2.220780, 1.621212, 0.877230, 0.567247, -3.175944, -3.186688, 1.578665
+    ])[None]
+    latents_std = torch.tensor([
+        5.972266, 4.706852, 5.445010, 5.209927, 5.320220, 4.547237, 5.020802, 5.444004,
+        5.226681, 5.683095, 4.831436, 5.286469, 5.652043, 5.367606, 5.525084, 4.730578,
+        4.805265, 5.124013, 5.530808, 5.619001, 5.103930, 5.417670, 5.269677, 5.547194,
+        5.634698, 5.235274, 6.110351, 5.511298, 6.237273, 4.879207, 5.347008, 5.405691
+    ])[None]
+
+class Trellis2TexSLAT(Trellis2SLAT):
+    latents_mean = torch.tensor([
+        3.501659, 2.212398, 2.226094, 0.251093, -0.026248, -0.687364, 0.439898, -0.928075,
+        0.029398, -0.339596, -0.869527, 1.038479, -0.972385, 0.126042, -1.129303, 0.455149,
+        -1.209521, 2.069067, 0.544735, 2.569128, -0.323407, 2.293000, -1.925608, -1.217717,
+        1.213905, 0.971588, -0.023631, 0.106750, 2.021786, 0.250524, -0.662387, -0.768862
+    ])[None]
+    latents_std = torch.tensor([
+        2.665652, 2.743913, 2.765121, 2.595319, 3.037293, 2.291316, 2.144656, 2.911822,
+        2.969419, 2.501689, 2.154811, 3.163343, 2.621215, 2.381943, 3.186697, 3.021588,
+        2.295916, 3.234985, 3.233086, 2.260140, 2.874801, 2.810596, 3.292720, 2.674999,
+        2.680878, 2.372054, 2.451546, 2.353556, 2.995195, 2.379849, 2.786195, 2.775190
+    ])[None]
 
 class Mochi(LatentFormat):
     latent_channels = 12
@@ -573,6 +679,8 @@ class MiniMaxH3Video(LatentFormat):
     spacial_downscale_ratio = 16
     temporal_downscale_ratio = 4
     scale_factor = 1.0
+    taesd_decoder_name = "taeh3"
+    compile_preview = True
 
     latent_rgb_factors = [
         [-0.018555,  0.024344, -0.017536],
@@ -605,6 +713,25 @@ class MiniMaxH3Video(LatentFormat):
 class MiniMaxH3AV(MiniMaxH3Video):
     # max channels across the two streams (video 24, audio 32) so per-stream slices keep both streams whole
     latent_channels = 32
+
+    def fix_empty_latent(self, latent):
+        video_latent_channels = MiniMaxH3Video.latent_channels
+        audio_latent_channels = 32
+        audio_channels = 2
+        frames_per_token = (1, 4, 4, 4, 4)
+        audio_frame_rescale = 5.0 / 3.0
+
+        video = latent[:, :video_latent_channels].clone()
+        frame_count = sum(frames_per_token[i % len(frames_per_token)] for i in range(video.shape[2]))
+        audio_t = round(frame_count * audio_frame_rescale)
+        audio = latent.new_zeros((latent.shape[0], audio_latent_channels, audio_channels, audio_t))
+        return comfy.nested_tensor.NestedTensor((video, audio))
+
+class KandinskyImageSR(Flux):
+    # FLUX.1 VAE latents scaled without the shift
+    def __init__(self):
+        super().__init__()
+        self.shift_factor = 0.0
 
 class HunyuanVideo(LatentFormat):
     latent_channels = 16
@@ -709,6 +836,32 @@ class Wan21(LatentFormat):
         latents_std = self.latents_std.to(latent.device, latent.dtype)
         return latent * latents_std / self.scale_factor + latents_mean
 
+class MingImage(LatentFormat):
+    latent_channels = 16
+    latent_dimensions = 3
+    temporal_downscale_ratio = 4
+    scale_factor = 8.0064
+
+    latent_rgb_factors = [
+        [ 0.0028,  0.4359,  1.6986],
+        [-0.3094, -0.3620, -0.0783],
+        [ 0.9806,  0.5697,  0.1953],
+        [ 1.0482,  1.0832,  0.4385],
+        [ 0.0648, -0.0981, -0.2756],
+        [ 0.8954, -0.0321, -0.2461],
+        [-0.8438, -1.0825, -0.4071],
+        [-0.4610,  0.2319,  0.1578],
+        [-1.0171, -0.9257, -1.3410],
+        [-0.6377,  0.1949,  0.2250],
+        [ 0.0362,  0.6733, -0.0450],
+        [-0.0530,  0.3718,  0.7762],
+        [-0.9903,  0.2123,  0.4190],
+        [-0.2607, -0.7047, -0.1375],
+        [ 0.8319,  0.1645,  0.6854],
+        [ 0.7366,  0.4105,  0.6899],
+    ]
+    latent_rgb_factors_bias = [-0.1048, -0.1049, -0.1874]
+
 class Wan22(Wan21):
     latent_channels = 48
     latent_dimensions = 3
@@ -787,6 +940,14 @@ class Wan22(Wan21):
                 0.3971, 1.0600, 0.3943, 0.5537, 0.5444, 0.4089, 0.7468, 0.7744
             ]).view(1, self.latent_channels, 1, 1, 1)
 
+class RelayVSR(Wan22):
+    # the keyframe Wan and the Flash decoder both work on the normalized latent
+    def process_in(self, latent):
+        return latent
+
+    def process_out(self, latent):
+        return latent
+
 class HunyuanImage21(LatentFormat):
     latent_channels = 64
     latent_dimensions = 2
@@ -860,6 +1021,60 @@ class HunyuanImage21(LatentFormat):
         [-0.0060, -0.0322, -0.0234]]
 
     latent_rgb_factors_bias = [0.0007, -0.0256, -0.0206]
+
+class QwenImage21(LatentFormat):
+    latent_channels = 64
+    latent_dimensions = 2
+    spacial_downscale_ratio = 16
+    taesd_decoder_name = "taeqi2_1_decoder"
+
+    latent_rgb_factors = [
+        [-0.0158, -0.0115, -0.0174], [ 0.0030,  0.0120,  0.0027], [ 0.0637,  0.0470, -0.0127], [ 0.0360,  0.0661, -0.0030],
+        [ 0.0159,  0.0181,  0.0082], [ 0.0132,  0.0326,  0.0169], [ 0.0191,  0.0261,  0.0136], [-0.0146, -0.0276, -0.0361],
+        [ 0.0187, -0.0024, -0.0072], [-0.1059, -0.0090,  0.0350], [-0.0195, -0.0226, -0.0138], [-0.0295,  0.0024, -0.0215],
+        [ 0.0191, -0.0393, -0.0001], [-0.0144, -0.0166, -0.0272], [ 0.0389,  0.0430,  0.0445], [-0.0153, -0.0336,  0.0031],
+        [ 0.0339,  0.0122,  0.0220], [-0.0136, -0.0078, -0.0120], [-0.0340, -0.0282, -0.0245], [-0.0133, -0.0176, -0.0133],
+        [ 0.0109, -0.0087,  0.0096], [-0.0010,  0.0044,  0.0016], [ 0.0301,  0.0053,  0.0361], [-0.0281, -0.0205, -0.0032],
+        [-0.0725,  0.0002,  0.0160], [-0.0036,  0.0158,  0.0807], [ 0.0087,  0.0040, -0.0053], [-0.0260,  0.0183, -0.0077],
+        [-0.0039, -0.0035, -0.0107], [-0.0026,  0.0172,  0.0237], [ 0.0088,  0.0078,  0.0078], [-0.0087, -0.0310, -0.0122],
+        [-0.0027,  0.0018,  0.0094], [-0.0064,  0.0292, -0.0256], [ 0.0594,  0.1049,  0.1180], [ 0.0103, -0.0103, -0.0026],
+        [-0.0091,  0.0025, -0.0015], [ 0.0178,  0.0243,  0.0292], [-0.0063, -0.0012,  0.0202], [ 0.0452,  0.0246,  0.0143],
+        [ 0.0149,  0.0270,  0.0052], [ 0.1484,  0.0801,  0.0804], [-0.0120,  0.0040,  0.0010], [ 0.0181,  0.0051, -0.0021],
+        [ 0.0132,  0.0050,  0.0019], [ 0.0291,  0.0020,  0.0092], [ 0.0066, -0.0410, -0.1314], [-0.1153, -0.0629, -0.0802],
+        [ 0.0258,  0.0378,  0.0298], [ 0.0375,  0.1139,  0.0468], [-0.0142, -0.0126, -0.0276], [ 0.0339,  0.0153,  0.0138],
+        [ 0.0346,  0.0211,  0.0267], [ 0.0369, -0.0431, -0.0993], [-0.0052, -0.0092,  0.0056], [-0.0279,  0.0410, -0.0357],
+        [ 0.0036,  0.0017, -0.0083], [-0.0441, -0.0367, -0.0454], [-0.0001, -0.0092, -0.0001], [-0.0222, -0.0183, -0.0051],
+        [ 0.0039,  0.0053, -0.0184], [-0.0094, -0.0075, -0.0143], [-0.0066, -0.0088, -0.0063], [ 0.0220,  0.0074,  0.0100],
+    ]
+    latent_rgb_factors_bias = [-0.1228, -0.1869, -0.3083]
+
+    def __init__(self):
+        self.latents_mean = torch.tensor([
+            0.5126, 0.7721, -0.0631, 1.3506, -0.7855, -2.1025, -0.3458, 1.3722,
+            1.8873, -1.7177, -0.6510, 0.2732, 0.7562, -0.6163, -1.0277, 3.8363,
+            2.0210, 0.0472, 0.9320, 2.0087, 2.4954, -0.1391, -1.4249, 1.8464,
+            -0.5236, 1.2826, 3.7046, -1.3035, 2.7286, -1.4518, -1.9036, -1.9955,
+            -0.0342, -1.0265, -0.7636, 3.0555, 0.0746, -3.0751, -0.1076, 1.7376,
+            -1.0914, -1.9435, -0.2784, -1.3680, 0.4809, -0.4433, 0.3764, 0.5729,
+            -2.0595, 1.0960, -1.3260, -2.0211, -5.0179, 0.5275, 4.0162, 1.8505,
+            0.3026, 1.9373, 1.4937, 0.2632, 0.5547, -1.7121, -0.1562, 0.0304,
+        ]).view(1, self.latent_channels, 1, 1)
+        self.latents_std = torch.tensor([
+            3.2001, 3.2936, 3.4321, 3.0091, 3.1061, 4.0379, 4.0705, 3.7910,
+            3.0785, 3.6500, 3.9308, 3.0904, 2.8778, 3.7675, 3.7320, 5.0756,
+            3.2864, 4.0397, 3.1317, 4.0443, 2.9249, 3.9454, 3.0988, 4.2489,
+            3.4896, 3.8513, 3.9323, 3.4719, 3.7498, 4.2830, 3.5694, 4.2467,
+            3.9037, 3.2947, 5.0770, 3.5075, 3.2700, 3.4767, 2.8063, 5.1125,
+            3.5327, 4.7833, 3.1286, 4.1819, 3.8527, 3.8312, 3.5605, 4.3875,
+            3.9624, 4.0168, 3.5643, 4.0550, 5.5614, 4.2963, 4.4080, 3.4959,
+            3.8747, 3.7608, 3.5735, 3.1490, 3.7662, 3.6746, 3.4563, 3.8161,
+        ]).view(1, self.latent_channels, 1, 1)
+
+    def process_in(self, latent):
+        return (latent - self.latents_mean.to(latent.device, latent.dtype)) / self.latents_std.to(latent.device, latent.dtype)
+
+    def process_out(self, latent):
+        return latent * self.latents_std.to(latent.device, latent.dtype) + self.latents_mean.to(latent.device, latent.dtype)
 
 class HunyuanImage21Refiner(LatentFormat):
     latent_channels = 64
@@ -956,6 +1171,23 @@ class ACEAudio15(LatentFormat):
     latent_channels = 64
     latent_dimensions = 1
     temporal_downscale_ratio = 1764
+
+class AceMusicFlash(LatentFormat):
+    latent_channels = 128
+    latent_dimensions = 1
+    temporal_downscale_ratio = 1920
+
+
+class YuE2(LatentFormat):
+    latent_channels = 64
+    latent_dimensions = 1
+    temporal_downscale_ratio = 1920
+
+
+class MiniMaxMusic3(LatentFormat):
+    latent_channels = 128
+    latent_dimensions = 1
+    temporal_downscale_ratio = 512
 
 class ChromaRadiance(LatentFormat):
     latent_channels = 3
